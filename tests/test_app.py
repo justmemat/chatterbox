@@ -12,7 +12,7 @@ def test_build_answer_uses_snippets_and_cites_sources():
         SearchResult("Second", "https://example.org", "More context."),
     ]
 
-    answer = build_answer(results)
+    answer = build_answer("Tell me about this example", results)
 
     assert "A useful fact." in answer
     assert "[Example](https://example.com)" in answer
@@ -20,4 +20,25 @@ def test_build_answer_uses_snippets_and_cites_sources():
 
 
 def test_build_answer_handles_empty_results():
-    assert "couldn't find a clear answer" in build_answer([])
+    assert "couldn't find a clear answer" in build_answer("What is it?", [])
+
+
+def test_factual_question_returns_the_answer_instead_of_a_general_history():
+    results = [
+        SearchResult(
+            "Argentina",
+            "https://example.com/argentina",
+            "Argentina has a long history. It became independent in 1816.",
+        ),
+        SearchResult(
+            "Buenos Aires",
+            "https://example.com/buenos-aires",
+            "Buenos Aires is the capital and largest city of Argentina. It is on the Río de la Plata.",
+        ),
+    ]
+
+    answer = build_answer("What is the capital of Argentina?", results)
+
+    assert answer.startswith("Buenos Aires is the capital and largest city of Argentina.")
+    assert "long history" not in answer
+    assert "[Buenos Aires](https://example.com/buenos-aires)" in answer

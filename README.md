@@ -4,6 +4,10 @@ ChatterBox is a lightweight Flet chat interface that searches the public web and
 turns result snippets into a readable answer with clickable source links. It does
 not require an API key.
 
+Short factual questions receive the most relevant direct answer rather than a
+dump of general search results. Broader prompts such as “tell me about…” still
+receive a concise multi-source overview.
+
 ## Run it
 
 ```bash

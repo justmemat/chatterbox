@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime
 
 import flet as ft
@@ -23,8 +24,64 @@ def _source_markdown(results: list[SearchResult]) -> str:
     return f"\n\n**Sources**  \n{links}"
 
 
-def build_answer(results: list[SearchResult]) -> str:
-    """Turn search snippets into a concise, transparent response."""
+def _sentences(text: str) -> list[str]:
+    """Split the short prose returned by search without extra dependencies."""
+    return [
+        sentence.strip(" •-")
+        for sentence in re.split(r"(?<=[.!?])\s+|\s+[—–|]\s+", text)
+        if sentence.strip(" •-")
+    ]
+
+
+def _direct_answer(question: str, results: list[SearchResult]) -> tuple[str, SearchResult] | None:
+    """Select the sentence that actually addresses a short factual question."""
+    words = {
+        word
+        for word in re.findall(r"[a-z0-9]+", question.casefold())
+        if word
+        not in {
+            "a",
+            "an",
+            "the",
+            "is",
+            "are",
+            "was",
+            "were",
+            "what",
+            "which",
+            "who",
+        }
+    }
+    if not words:
+        return None
+
+    ranked: list[tuple[int, int, str, SearchResult]] = []
+    for result_index, result in enumerate(results):
+        for sentence_index, sentence in enumerate(_sentences(result.snippet)):
+            lowered = sentence.casefold()
+            overlap = sum(word in lowered for word in words)
+            # Repeating the subject and predicate is a strong signal that a
+            # sentence answers the question rather than merely discussing it.
+            score = overlap * 10
+            if "capital" in words and re.search(
+                r"\b(?:capital of|capital\b.{0,55}\b(?:of|is))\b", lowered
+            ):
+                score += 35
+            if re.search(r"\b(?:is|was|are|were)\b", lowered):
+                score += 4
+            if len(sentence) <= 220:
+                score += 3
+            ranked.append((score, -(result_index * 10 + sentence_index), sentence, result))
+
+    if not ranked:
+        return None
+    score, _position, sentence, result = max(ranked)
+    minimum_score = min(len(words), 2) * 10
+    return (sentence, result) if score >= minimum_score else None
+
+
+def build_answer(question: str, results: list[SearchResult]) -> str:
+    """Answer factual questions directly and summarize broader requests."""
     useful = [result.snippet.strip() for result in results if result.snippet.strip()]
     if not useful:
         return (
@@ -32,7 +89,17 @@ def build_answer(results: list[SearchResult]) -> str:
             "detail to your question."
         )
 
-    answer = "Here's what I found:\n\n" + "\n\n".join(
+    broad_request = any(
+        phrase in question.casefold()
+        for phrase in ("tell me about", "history of", "overview", "explain", "compare")
+    )
+    if not broad_request:
+        direct = _direct_answer(question, results)
+        if direct:
+            sentence, source = direct
+            return sentence + _source_markdown([source])
+
+    answer = "Here's a concise overview:\n\n" + "\n\n".join(
         f"• {snippet}" for snippet in useful[:3]
     )
     return answer + _source_markdown(results[:3])
@@ -123,7 +190,7 @@ async def main(page: ft.Page) -> None:
 
         try:
             results = await asyncio.to_thread(search_web, question)
-            response = build_answer(results)
+            response = build_answer(question, results)
         except SearchError:
             response = (
                 "I couldn't reach web search just now. Please check your internet "
